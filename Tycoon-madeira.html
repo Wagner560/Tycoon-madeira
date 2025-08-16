@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tycoon de Madeira Turbo 🪵🪓</title>
+<style>
+body { margin:0; font-family:sans-serif; background:#0f172a; color:#e5e7eb; display:flex; flex-direction:column; align-items:center; padding:16px;}
+h1,h2{margin:8px 0;}
+.stats, .tree-area, .upgrades, .log, .missions, .xp-bar { margin:12px 0; width:100%; max-width:600px;}
+.stat { display:flex; justify-content:space-between; padding:8px; background:rgba(255,255,255,0.05); border-radius:8px; margin:4px 0;}
+.tree { cursor:pointer; text-align:center; padding:20px; background:linear-gradient(180deg,#0a1a10,#0a1210); border:1px solid #16a34a; border-radius:12px; user-select:none; transition:0.1s;}
+.tree:active { transform:scale(0.95); }
+.btn { margin:4px; padding:8px 12px; border-radius:8px; cursor:pointer; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.05); transition:0.1s; }
+.btn:hover{ background:rgba(255,255,255,0.08);}
+.log { height:140px; overflow:auto; background:rgba(0,0,0,0.25); padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,0.08);}
+.mission { display:flex; justify-content:space-between; padding:6px; background:rgba(255,255,255,0.05); margin:2px 0; border-radius:6px; }
+.xp-bar { background:rgba(255,255,255,0.1); border-radius:8px; height:20px; }
+.xp-fill { height:100%; background:#16a34a; width:0%; border-radius:8px; transition:0.3s; }
+</style>
+</head>
+<body>
+
+<h1>Tycoon de Madeira Turbo 🪵🪓</h1>
+
+<div class="stats">
+  <div class="stat"><span>Toros:</span><span id="toros">0</span></div>
+  <div class="stat"><span>Dinheiro:</span><span id="money">$0</span></div>
+  <div class="stat"><span>DPS:</span><span id="dps">0</span></div>
+  <div class="stat"><span>Nível:</span><span id="level">1</span></div>
+</div>
+
+<div class="xp-bar"><div class="xp-fill" id="xpFill"></div></div>
+
+<div class="tree-area">
+  <h2>Floresta</h2>
+  <div class="tree" id="tree">
+    <div id="treeEmoji" style="font-size:60px;">🌲</div>
+    <div id="treeHP">HP 10/10</div>
+  </div>
+  <div>
+    <button class="btn" id="sellBtn">Vender 1 🪵</button>
+    <button class="btn" id="sellAllBtn">Vender tudo</button>
+  </div>
+</div>
+
+<div class="upgrades">
+  <h2>Upgrades</h2>
+  <button class="btn" id="axeBtn">Melhorar Machado (+1 dano) <span id="axeCost">10$</span></button>
+  <button class="btn" id="workerBtn">Contratar Ajudante (+0.5 DPS) <span id="workerCost">50$</span></button>
+  <button class="btn" id="sawmillBtn">Aprimorar Serraria (+25% preço) <span id="sawmillCost">100$</span></button>
+</div>
+
+<div class="missions">
+  <h2>Missões</h2>
+  <div id="missionsList"></div>
+</div>
+
+<div class="log" id="log"></div>
+
+<script>
+/* ======= Classes ======= */
+class Tree {
+  constructor(name,hp,reward,emoji){this.name=name;this.maxHP=hp;this.hp=hp;this.reward=reward;this.alive=true;this.emoji=emoji;}
+  takeDamage(dmg){if(!this.alive)return 0;this.hp-=dmg;if(this.hp<=0){this.alive=false;return this.reward;}return 0;}
+  reset(){this.hp=this.maxHP;this.alive=true;}
+}
+
+class Player {
+  constructor(){
+    this.toros=0; this.money=0; this.axeLevel=1;
+    this.workers=0; this.sawmill=0; this.completedMissions=[];
+    this.level=1; this.xp=0; this.xpToNext=50;
+  }
+  get axeDamage(){return this.axeLevel;}
+  get workerDPS(){return this.workers*0.5;}
+  get sellPrice(){return Math.max(1,Math.floor(1*(1+0.25*this.sawmill)));}
+  sell(n){const amount=Math.min(n,this.toros);if(amount>0){this.toros-=amount;const earned=amount*this.sellPrice;this.money+=earned;log(`Vendeu ${amount} tora(s) por $${earned}`);updateUI();checkMissions();this.gainXP(amount*5);}}
+  gainXP(val){this.xp+=val; while(this.xp>=this.xpToNext){this.xp-=this.xpToNext; this.level++; this.xpToNext=Math.floor(this.xpToNext*1.5); log(`Subiu para nível ${this.level}!`);}}
+}
+
+/* ======= Estado ======= */
+const player = new Player();
+const trees = [
+  new Tree("Pinheiro",10,1,"🌲"),
+  new Tree("Carvalho",20,2,"🌳"),
+  new Tree("Abeto",15,1.5,"🎄")
+];
+let currentTree = trees[0];
+
+/* ======= DOM ======= */
+const torosEl=document.getElementById('toros');
+const moneyEl=document.getElementById('money');
+const dpsEl=document.getElementById('dps');
+const levelEl=document.getElementById('level');
+const xpFill=document.getElementById('xpFill');
+const treeEl=document.getElementById('tree');
+const treeEmoji=document.getElementById('treeEmoji');
+const treeHP=document.getElementById('treeHP');
+const logEl=document.getElementById('log');
+const axeBtn=document.getElementById('axeBtn');
+const workerBtn=document.getElementById('workerBtn');
+const sawmillBtn=document.getElementById('sawmillBtn');
+const axeCostEl=document.getElementById('axeCost');
+const workerCostEl=document.getElementById('workerCost');
+const sawmillCostEl=document.getElementById('sawmillCost');
+const sellBtn=document.getElementById('sellBtn');
+const sellAllBtn=document.getElementById('sellAllBtn');
+const missionsList=document.getElementById('missionsList');
+
+/* ======= Missões ======= */
+const missions=[
+  {desc:"Coletar 10 toras", check:()=>player.toros>=10, reward:50},
+  {desc:"Contratar 2 ajudantes", check:()=>player.workers>=2, reward:100},
+  {desc:"Melhorar machado para nível 5", check:()=>player.axeLevel>=5, reward:150},
+  {desc:"Subir para nível 3", check:()=>player.level>=3, reward:200}
+];
+function checkMissions(){missions.forEach((m,i)=>{if(!player.completedMissions.includes(i)&&m.check()){player.completedMissions.push(i);player.money+=m.reward;log(`Missão concluída: ${m.desc} (+$${m.reward})`);updateUI();}});}
+function updateMissionsUI(){missionsList.innerHTML='';missions.forEach((m,i)=>{const div=document.createElement('div');div.className='mission';div.textContent=m.desc;if(player.completedMissions.includes(i))div.style.textDecoration='line-through';missionsList.appendChild(div);});}
+
+/* ======= UI ======= */
+function updateUI(){
+  torosEl.textContent=player.toros.toFixed(1);
+  moneyEl.textContent='$'+player.money.toFixed(0);
+  dpsEl.textContent=player.workerDPS.toFixed(1);
+  levelEl.textContent=player.level;
+  treeHP.textContent=`HP ${currentTree.hp}/${currentTree.maxHP}`;
+  treeEmoji.textContent=currentTree.alive?currentTree.emoji:"🪵";
+  axeCostEl.textContent=Math.ceil(10*Math.pow(1.5,player.axeLevel-1))+'$';
+  workerCostEl.textContent=Math.ceil(50*Math.pow(1.6,player.workers))+'$';
+  sawmillCostEl.textContent=Math.ceil(100*Math.pow(2,player.sawmill))+'$';
+  xpFill.style.width=Math.min(100,(player.xp/player.xpToNext*100))+'%';
+  updateMissionsUI();
+}
+
+function log(msg){logEl.innerHTML+=msg+'<br>';logEl.scrollTop=logEl.scrollHeight;}
+
+/* ======= Eventos ======= */
+treeEl.addEventListener('click',()=>{hitTree(player.axeDamage);checkMissions();});
+axeBtn.addEventListener('click',()=>{const cost=Math.ceil(10*Math.pow(1.5,player.axeLevel-1));if(player.money>=cost){player.money-=cost;player.axeLevel++;log('Machado melhorado!');checkMissions();updateUI();}});
+workerBtn.addEventListener('click',()=>{const cost=Math.ceil(50*Math.pow(1.6,player.workers));if(player.money>=cost){player.money-=cost;player.workers++;log('Ajudante contratado!');checkMissions();updateUI();}});
+sawmillBtn.addEventListener('click',()=>{const cost=Math.ceil(100*Math.pow(2,player.sawmill));if(player.money>=cost){player.money-=cost;player.sawmill++;log('Serraria aprimorada!');updateUI();}});
+sellBtn.addEventListener('click',()=>{player.sell(1);});
+sellAllBtn.addEventListener('click',()=>{player.sell(player.toros);});
+
+/* ======= Lógica ======= */
+function hitTree(dmg){
+  const gained=currentTree.takeDamage(dmg);
+  if(gained>0){player.toros+=gained;log(`${currentTree.name} derrubada! +${gained} tora(s)`);player.gainXP(gained*5);setTimeout(()=>{currentTree.reset();currentTree=trees[Math.floor(Math.random()*trees.length)];updateUI();},1500);}
+  updateUI();
+}
+
+/* ======= DPS automático ======= */
+setInterval(()=>{const gain=player.workerDPS;if(gain>0){player.toros+=gain;player.gainXP(gain*2);checkMissions();updateUI();}},1000);
+
+/* ======= Eventos Aleatórios ======= */
+setInterval(()=>{
+  const r=Math.random();
+  if(r<0.05){const bonus=Math.floor(Math.random()*5)+1;player.toros+=bonus;log(`Evento! Tempestade derrubou ${bonus} toras!`);}
+  else if(r<0.08){const moneyBonus=Math.floor(Math.random()*20)+5;player.money+=moneyBonus;log(`Evento! Encontrou $${moneyBonus} no chão!`);}
+  updateUI();
+},10000);
+
+/* ======= Salvamento automático ======= */
+function saveGame(){const saveData={toros:player.toros,money:player.money,axeLevel:player.axeLevel,workers:player.workers,sawmill:player.sawmill,completedMissions:player.completedMissions,level:player.level,xp:player.xp,xpToNext:player.xpToNext};localStorage.setItem('tycoonSave',JSON.stringify(saveData));}
+function loadGame(){const save=JSON.parse(localStorage.getItem('tycoonSave'));if(save){player.toros=save.toros;player.money=save.money;player.axeLevel=save.axeLevel;player.workers=save.workers;player.sawmill=save.sawmill;player.completedMissions=save.completedMissions;player.level=save.level;player.xp=save.xp;player.xpToNext=save.xpToNext;}}
+loadGame();
+updateUI();
+log('Bem-vindo ao Tycoon Turbo de Madeira!');
+setInterval(saveGame,5000);
+</script>
+</body>
+</html>
